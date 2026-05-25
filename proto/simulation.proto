@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package simulation;
+
+option go_package = "simulation-service/internal/pb";
+
+// ── Entities ──────────────────────────────────────────────
+
+message CreateEntityRequest {
+  string name        = 1;
+  string entity_type = 2; // portfolio_company | fund | deal
+}
+
+message EntityResponse {
+  string id          = 1;
+  string name        = 2;
+  string entity_type = 3;
+  string created_at  = 4;
+}
+
+message GetEntityRequest {
+  string id = 1;
+}
+
+// ── Simulations ───────────────────────────────────────────
+
+message CreateSimulationRequest {
+  string entity_id = 1;
+  string name      = 2;
+}
+
+message SimulationResponse {
+  string id         = 1;
+  string entity_id  = 2;
+  string name       = 3;
+  string version    = 4;
+  string status     = 5;
+  string created_at = 6;
+}
+
+message GetSimulationRequest {
+  string id = 1;
+}
+
+message PublishSimulationRequest {
+  string id = 1;
+}
+
+// ── Service ───────────────────────────────────────────────
+
+service SimulationService {
+  rpc CreateEntity(CreateEntityRequest) returns (EntityResponse);
+  rpc GetEntity(GetEntityRequest)       returns (EntityResponse);
+
+  rpc CreateSimulation(CreateSimulationRequest) returns (SimulationResponse);
+  rpc GetSimulation(GetSimulationRequest)       returns (SimulationResponse);
+  rpc PublishSimulation(PublishSimulationRequest) returns (SimulationResponse);
+}

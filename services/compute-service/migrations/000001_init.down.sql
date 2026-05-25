@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS compute.jobs;
+DROP SCHEMA IF EXISTS compute;

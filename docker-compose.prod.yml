@@ -1,0 +1,87 @@
+# Production override.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# Differences from the base file:
+#   - LOG_LEVEL=info
+#   - explicit restart policy + memory limits
+#   - no extra port exposure beyond api-gateway:8080
+
+x-prod-defaults: &prod-defaults
+  restart: always
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *prod-defaults
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
+  rabbitmq:
+    <<: *prod-defaults
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  simulation-service:
+    <<: *prod-defaults
+    environment:
+      LOG_LEVEL: info
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  version-service:
+    <<: *prod-defaults
+    environment:
+      LOG_LEVEL: info
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  compute-service:
+    <<: *prod-defaults
+    environment:
+      LOG_LEVEL: info
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  api-gateway:
+    <<: *prod-defaults
+    environment:
+      LOG_LEVEL: info
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  company-model-service:
+    <<: *prod-defaults
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  fund-model-service:
+    <<: *prod-defaults
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  deal-model-service:
+    <<: *prod-defaults
+    deploy:
+      resources:
+        limits:
+          memory: 256M

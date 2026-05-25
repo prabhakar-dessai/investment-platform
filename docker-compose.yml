@@ -1,0 +1,295 @@
+name: investment-platform
+
+x-go-defaults: &go-defaults
+  restart: unless-stopped
+  environment:
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-platform}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-platform}
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [internal]
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-platform}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-platform}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  redis:
+    image: redis:7-alpine
+    command:
+      - "redis-server"
+      - "--save"
+      - ""
+      - "--appendonly"
+      - "no"
+      - "--maxmemory"
+      - "${REDIS_MAXMEMORY:-256mb}"
+      - "--maxmemory-policy"
+      - "allkeys-lru"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [internal]
+
+  # ---- one-shot migrations ----------------------------------------------
+  migrate-simulation:
+    image: migrate/migrate:v4.17.1
+    command: ["-path=/migrations", "-database", "postgres://${POSTGRES_USER:-platform}:${POSTGRES_PASSWORD:-platform}@postgres:5432/simulation?sslmode=disable", "up"]
+    volumes:
+      - ./services/simulation-service/migrations:/migrations:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [internal]
+
+  migrate-version:
+    image: migrate/migrate:v4.17.1
+    command: ["-path=/migrations", "-database", "postgres://${POSTGRES_USER:-platform}:${POSTGRES_PASSWORD:-platform}@postgres:5432/version?sslmode=disable", "up"]
+    volumes:
+      - ./services/version-service/migrations:/migrations:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [internal]
+
+  migrate-compute:
+    image: migrate/migrate:v4.17.1
+    command: ["-path=/migrations", "-database", "postgres://${POSTGRES_USER:-platform}:${POSTGRES_PASSWORD:-platform}@postgres:5432/compute?sslmode=disable", "up"]
+    volumes:
+      - ./services/compute-service/migrations:/migrations:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [internal]
+
+  # ---- observability stack ---------------------------------------------
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.104.0
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes:
+      - ./infra/otel-collector/config.yaml:/etc/otel/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8888:8888"
+    networks: [internal]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9093}:9090"
+    networks: [internal]
+    restart: unless-stopped
+
+  tempo:
+    image: grafana/tempo:2.5.0
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./infra/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    networks: [internal]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      - prometheus
+      - tempo
+    networks: [internal]
+    restart: unless-stopped
+
+  # ---- model services (Python) -----------------------------------------
+  company-model-service:
+    build: ./services/company-model-service
+    restart: unless-stopped
+    environment:
+      OTEL_SERVICE_NAME: company-model-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: otel-collector:4317
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import grpc; from grpc_health.v1 import health_pb2, health_pb2_grpc; c=health_pb2_grpc.HealthStub(grpc.insecure_channel('localhost:50051')); r=c.Check(health_pb2.HealthCheckRequest(), timeout=2); assert r.status==1\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks: [internal]
+
+  fund-model-service:
+    build: ./services/fund-model-service
+    restart: unless-stopped
+    environment:
+      OTEL_SERVICE_NAME: fund-model-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: otel-collector:4317
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import grpc; from grpc_health.v1 import health_pb2, health_pb2_grpc; c=health_pb2_grpc.HealthStub(grpc.insecure_channel('localhost:50052')); r=c.Check(health_pb2.HealthCheckRequest(), timeout=2); assert r.status==1\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks: [internal]
+
+  deal-model-service:
+    build: ./services/deal-model-service
+    restart: unless-stopped
+    environment:
+      OTEL_SERVICE_NAME: deal-model-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: otel-collector:4317
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import grpc; from grpc_health.v1 import health_pb2, health_pb2_grpc; c=health_pb2_grpc.HealthStub(grpc.insecure_channel('localhost:50053')); r=c.Check(health_pb2.HealthCheckRequest(), timeout=2); assert r.status==1\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks: [internal]
+
+  # ---- data services (Go) ----------------------------------------------
+  simulation-service:
+    <<: *go-defaults
+    build: ./services/simulation-service
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-platform}:${POSTGRES_PASSWORD:-platform}@postgres:5432/simulation?sslmode=disable
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      OTEL_SERVICE_NAME: simulation-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: otel-collector:4317
+      METRICS_ADDR: ":2113"
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate-simulation: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/grpc_health_probe", "-addr=localhost:9090"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks: [internal]
+
+  version-service:
+    <<: *go-defaults
+    build: ./services/version-service
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-platform}:${POSTGRES_PASSWORD:-platform}@postgres:5432/version?sslmode=disable
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      OTEL_SERVICE_NAME: version-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: otel-collector:4317
+      METRICS_ADDR: ":2114"
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate-version: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/grpc_health_probe", "-addr=localhost:9091"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks: [internal]
+
+  compute-service:
+    <<: *go-defaults
+    build: ./services/compute-service
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-platform}:${POSTGRES_PASSWORD:-platform}@postgres:5432/compute?sslmode=disable
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-platform}:${RABBITMQ_PASSWORD:-platform}@rabbitmq:5672/
+      VERSION_SERVICE_ADDR: version-service:9091
+      COMPANY_MODEL_ADDR: company-model-service:50051
+      FUND_MODEL_ADDR: fund-model-service:50052
+      DEAL_MODEL_ADDR: deal-model-service:50053
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      OTEL_SERVICE_NAME: compute-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: otel-collector:4317
+      METRICS_ADDR: ":2115"
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      migrate-compute: { condition: service_completed_successfully }
+      version-service: { condition: service_healthy }
+      company-model-service: { condition: service_healthy }
+      fund-model-service: { condition: service_healthy }
+      deal-model-service: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/grpc_health_probe", "-addr=localhost:9092"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks: [internal]
+
+  api-gateway:
+    <<: *go-defaults
+    build: ./services/api-gateway
+    environment:
+      SIMULATION_SERVICE_ADDR: simulation-service:9090
+      VERSION_SERVICE_ADDR: version-service:9091
+      COMPUTE_SERVICE_ADDR: compute-service:9092
+      REDIS_ADDR: redis:6379
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-86400}
+      CACHE_ENABLED: ${CACHE_ENABLED:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      OTEL_SERVICE_NAME: api-gateway
+      OTEL_EXPORTER_OTLP_ENDPOINT: otel-collector:4317
+      METRICS_ADDR: ":2112"
+    ports:
+      - "${API_GATEWAY_PORT:-8080}:8080"
+    depends_on:
+      simulation-service: { condition: service_healthy }
+      version-service: { condition: service_healthy }
+      compute-service: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/healthcheck", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks: [internal]
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
+  redis-data:
+  prometheus-data:
+  tempo-data:
+  grafana-data:
+
+networks:
+  internal:
+    driver: bridge

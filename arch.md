@@ -26,9 +26,9 @@ React Frontend
 API Gateway (Go, net/http)
       |
 ---------------------------------------------------
-|        |            |            |               |
-Simulation   Version   Dependency   Compute    (Future)
-Service      Service    Service     Service   Notification
+|        |            |            |
+Simulation   Version     Compute    (Future)
+Service      Service     Service   Notification
       |
 ---------------------------------------------------
                |
@@ -125,25 +125,7 @@ Tables:
 
 ---
 
-### 4.4 Dependency Service
-
-**Responsibilities:**
-
-* Dependency graph management
-* Hash locking
-* Cycle detection
-* Impact analysis
-
-**Database Schema:** `dependency`
-
-Tables:
-
-* dependencies
-* dependency_graph
-
----
-
-### 4.5 Compute Service
+### 4.4 Compute Service
 
 **Responsibilities:**
 
@@ -404,7 +386,6 @@ services/
   api-gateway/
   simulation-service/
   version-service/
-  dependency-service/
   compute-service/
 
 libs/
@@ -449,15 +430,37 @@ HTTP → Handler → Service → Repository → DB
 
 ### Phase 1
 
-* Local development (no Docker)
+* Local development (no Docker) — direct `go run` / `python service.py`
 
-### Phase 2
+### Phase 2 (current)
 
-* Docker Compose
+* Docker Compose with three layers:
+  * `docker-compose.yml` — base stack (Postgres, RabbitMQ, migrations, all 7 services).
+  * `docker-compose.override.yml` — dev defaults (debug logs, exposes every port).
+  * `docker-compose.prod.yml` — production overrides (restart policies, memory limits, JSON log rotation).
 
 ### Phase 3
 
 * Kubernetes (kind)
+
+### Running locally
+
+```
+cp .env.example .env
+docker compose up --build      # dev (override.yml is auto-applied)
+```
+
+Production-shaped run:
+
+```
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+```
+
+Schemas are managed by [`golang-migrate`](https://github.com/golang-migrate/migrate) — one one-shot container per service (`migrate-simulation`, `migrate-version`, `migrate-compute`) runs the SQL in `services/<svc>/migrations/` before the service starts. Add new migrations as `00000N_*.up.sql` / `.down.sql` pairs.
+
+Health endpoints:
+* `GET /health`, `GET /ready` on the API gateway (8080)
+* Standard `grpc.health.v1.Health/Check` on every gRPC service
 
 ---
 

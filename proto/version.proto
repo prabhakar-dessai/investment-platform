@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package version;
+
+option go_package = "version-service/internal/pb";
+
+// ── Versions ──────────────────────────────────────────────
+
+message CreateVersionRequest {
+  string simulation_id = 1;
+  string entity_id     = 2;
+  string version       = 3;
+}
+
+message VersionResponse {
+  string id            = 1;
+  string simulation_id = 2;
+  string entity_id     = 3;
+  string version       = 4;
+  string hash          = 5;
+  string created_at    = 6;
+}
+
+message GetVersionRequest {
+  string id = 1;
+}
+
+// ── Data entries ──────────────────────────────────────────
+
+message DataEntry {
+  string key   = 1;
+  string value = 2; // JSON-encoded value
+}
+
+message StoreDataRequest {
+  string            version_id = 1;
+  repeated DataEntry entries   = 2;
+}
+
+message StoreDataResponse {
+  string status = 1;
+}
+
+message GetDataRequest {
+  string version_id = 1;
+}
+
+message GetDataResponse {
+  repeated DataEntry entries = 1;
+}
+
+// ── Diff ──────────────────────────────────────────────────
+
+message DiffRequest {
+  string from_version_id = 1;
+  string to_version_id   = 2;
+}
+
+message DiffEntry {
+  string key       = 1;
+  string old_value = 2;
+  string new_value = 3;
+}
+
+message DiffResponse {
+  repeated DiffEntry added   = 1;
+  repeated DiffEntry removed = 2;
+  repeated DiffEntry changed = 3;
+}
+
+// ── Service ───────────────────────────────────────────────
+
+service VersionService {
+  rpc CreateVersion(CreateVersionRequest) returns (VersionResponse);
+  rpc GetVersion(GetVersionRequest)       returns (VersionResponse);
+  rpc StoreData(StoreDataRequest)         returns (StoreDataResponse);
+  rpc GetData(GetDataRequest)             returns (GetDataResponse);
+  rpc Diff(DiffRequest)                   returns (DiffResponse);
+}

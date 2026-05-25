@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package compute;
+
+option go_package = "compute-service/internal/pb";
+
+// ── Jobs ──────────────────────────────────────────────────
+
+message CreateJobRequest {
+  string          simulation_id     = 1;
+  string          entity_id         = 2;
+  string          entity_type       = 3; // portfolio_company | fund | deal
+  repeated string input_version_ids = 4;
+  int32           priority          = 5;
+}
+
+message JobResponse {
+  string          id                = 1;
+  string          simulation_id     = 2;
+  string          entity_id         = 3;
+  string          entity_type       = 4;
+  string          status            = 5;
+  int32           priority          = 6;
+  repeated string input_version_ids = 7;
+  string          output_version_id = 8;
+  string          error             = 9;
+  string          created_at        = 10;
+  string          updated_at        = 11;
+}
+
+message GetJobRequest {
+  string id = 1;
+}
+
+message UpdateJobStatusRequest {
+  string job_id           = 1;
+  string status           = 2; // completed | failed
+  string output_version_id = 3;
+  string error            = 4;
+}
+
+message UpdateJobStatusResponse {
+  string status = 1;
+}
+
+// ── Service ───────────────────────────────────────────────
+
+service ComputeService {
+  rpc CreateJob(CreateJobRequest)           returns (JobResponse);
+  rpc GetJob(GetJobRequest)                 returns (JobResponse);
+  rpc UpdateJobStatus(UpdateJobStatusRequest) returns (UpdateJobStatusResponse);
+}

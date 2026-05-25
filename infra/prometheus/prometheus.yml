@@ -1,0 +1,52 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: api-gateway
+    static_configs:
+      - targets: ['api-gateway:2112']
+        labels:
+          service: api-gateway
+
+  - job_name: simulation-service
+    static_configs:
+      - targets: ['simulation-service:2113']
+        labels:
+          service: simulation-service
+
+  - job_name: version-service
+    static_configs:
+      - targets: ['version-service:2114']
+        labels:
+          service: version-service
+
+  - job_name: compute-service
+    static_configs:
+      - targets: ['compute-service:2115']
+        labels:
+          service: compute-service
+
+  - job_name: company-model-service
+    static_configs:
+      - targets: ['company-model-service:2116']
+        labels:
+          service: company-model-service
+
+  - job_name: fund-model-service
+    static_configs:
+      - targets: ['fund-model-service:2117']
+        labels:
+          service: fund-model-service
+
+  - job_name: deal-model-service
+    static_configs:
+      - targets: ['deal-model-service:2118']
+        labels:
+          service: deal-model-service
+
+  - job_name: otel-collector
+    static_configs:
+      - targets: ['otel-collector:8888']
+        labels:
+          service: otel-collector

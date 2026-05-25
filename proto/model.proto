@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package model;
+
+option go_package = "compute-service/internal/pb/modelpb";
+
+service ModelService {
+  rpc Run(RunRequest) returns (RunResponse);
+}
+
+message RunRequest {
+  string input_json = 1;
+}
+
+message RunResponse {
+  string output_json = 1;
+}

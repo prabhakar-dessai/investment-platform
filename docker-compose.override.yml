@@ -1,0 +1,68 @@
+# Dev override (auto-applied by `docker compose up`).
+#
+# Differences from the base file:
+#   - LOG_LEVEL=debug everywhere
+#   - every service's port is exposed to localhost so you can hit it directly
+#     (grpcurl, psql, RabbitMQ UI, etc.)
+#   - metrics sidecar ports are also exposed for local curl/scraping
+#
+# For hot reload while iterating on one service, the recommended workflow is:
+#   docker compose up postgres rabbitmq <other services>
+#   cd services/<the one you're editing> && go run ./cmd
+# This avoids the complexity of bind-mounting + air inside the container.
+
+services:
+  postgres:
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+
+  rabbitmq:
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+
+  redis:
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+
+  simulation-service:
+    environment:
+      LOG_LEVEL: debug
+    ports:
+      - "${SIMULATION_PORT:-9090}:9090"
+      - "${SIMULATION_METRICS_PORT:-2113}:2113"
+
+  version-service:
+    environment:
+      LOG_LEVEL: debug
+    ports:
+      - "${VERSION_PORT:-9091}:9091"
+      - "${VERSION_METRICS_PORT:-2114}:2114"
+
+  compute-service:
+    environment:
+      LOG_LEVEL: debug
+    ports:
+      - "${COMPUTE_PORT:-9092}:9092"
+      - "${COMPUTE_METRICS_PORT:-2115}:2115"
+
+  api-gateway:
+    environment:
+      LOG_LEVEL: debug
+    ports:
+      - "${API_GATEWAY_METRICS_PORT:-2112}:2112"
+
+  company-model-service:
+    ports:
+      - "${COMPANY_MODEL_PORT:-50051}:50051"
+      - "${COMPANY_MODEL_METRICS_PORT:-2116}:2116"
+
+  fund-model-service:
+    ports:
+      - "${FUND_MODEL_PORT:-50052}:50052"
+      - "${FUND_MODEL_METRICS_PORT:-2117}:2117"
+
+  deal-model-service:
+    ports:
+      - "${DEAL_MODEL_PORT:-50053}:50053"
+      - "${DEAL_MODEL_METRICS_PORT:-2118}:2118"
